@@ -64,10 +64,87 @@ table 50217 "Amazon Marketplace Setup"
             Caption = 'Process Orders From';
             ToolTip = 'Specifies the go-live point for this marketplace. Orders placed before it stay with the previous system and are held here, not created again.';
         }
+        // Returns go live on their own date, separate from orders, so returns can run while
+        // Suite Engine still handles orders.
+        field(10; "Process Returns From"; Date)
+        {
+            Caption = 'Process Returns From';
+            ToolTip = 'Specifies the go-live date for customer returns on this marketplace. Returns processed by Amazon before it belong to the monthly manual document and are ignored. Leave blank to hold every return.';
+        }
+        field(11; "Unsellable Location Code"; Code[10])
+        {
+            Caption = 'Unsellable Location Code';
+            TableRelation = Location;
+            ToolTip = 'Specifies the location for returned units Amazon can''t sell (its unsellable inventory), so they never count as available stock.';
+        }
+        field(12; "Returns Jnl. Template Name"; Code[10])
+        {
+            Caption = 'Returns Jnl. Template Name';
+            TableRelation = "Item Journal Template".Name where(Type = const(Item), Recurring = const(false));
+            ToolTip = 'Specifies the item journal template returns are posted through.';
+
+            trigger OnValidate()
+            begin
+                if Rec."Returns Jnl. Template Name" <> xRec."Returns Jnl. Template Name" then
+                    Rec."Returns Jnl. Batch Name" := '';
+            end;
+        }
+        field(13; "Returns Jnl. Batch Name"; Code[10])
+        {
+            Caption = 'Returns Jnl. Batch Name';
+            TableRelation = "Item Journal Batch".Name where("Journal Template Name" = field("Returns Jnl. Template Name"));
+            ToolTip = 'Specifies the item journal batch returns are posted through. Use a batch kept for Amazon returns, with no No. Series. When returns post automatically, each run expects it to be empty.';
+        }
+        field(14; "Return Cost Rule"; Enum "Amazon Return Cost Rule")
+        {
+            Caption = 'Return Cost Rule';
+            ToolTip = 'Specifies the cost returned units come back at: the item''s current unit cost, or zero.';
+        }
+        field(15; "Post Returns Automatically"; Boolean)
+        {
+            Caption = 'Post Returns Automatically';
+            ToolTip = 'Specifies whether each run posts the returns journal. While this is off, the journal is built and left in the batch for review, which is how the side-by-side run works.';
+        }
+        // One returns report covers the US and Canada marketplaces. Canadian orders are told apart by
+        // their order id: they start 701- or 702- (702- is Canada, not Mexico), and every one comes back
+        // to a Canadian fulfilment centre.
+        field(16; "Canada Order Prefixes"; Text[100])
+        {
+            Caption = 'Canada Order Prefixes';
+            ToolTip = 'Specifies the order id prefixes that mark a Canadian order in the returns report, separated by commas, for example 701-,702-. Leave blank if the report carries no Canadian returns.';
+        }
+        field(17; "Canada Location Code"; Code[10])
+        {
+            Caption = 'Canada Location Code';
+            TableRelation = Location;
+            ToolTip = 'Specifies the location Canadian returns go back to, for example AMZ CANADA. Leave blank to ignore Canadian returns, so the monthly manual Canada document keeps covering them.';
+        }
+        field(18; "Canada Unsell. Location Code"; Code[10])
+        {
+            Caption = 'Canada Unsellable Location Code';
+            TableRelation = Location;
+            ToolTip = 'Specifies the location for Canadian returned units Amazon can''t sell. Only used when Canada Location Code is filled in.';
+        }
     }
 
     keys
     {
         key(PK; "Marketplace Id") { Clustered = true; }
     }
+
+    /// <summary>True when the order id starts with one of the Canada Order Prefixes.</summary>
+    procedure IsCanadaOrder(AmazonOrderId: Text): Boolean
+    var
+        Prefix: Text;
+    begin
+        if (Rec."Canada Order Prefixes" = '') or (AmazonOrderId = '') then
+            exit(false);
+        foreach Prefix in Rec."Canada Order Prefixes".Split(',') do begin
+            Prefix := Prefix.Trim();
+            if Prefix <> '' then
+                if AmazonOrderId.StartsWith(Prefix) then
+                    exit(true);
+        end;
+        exit(false);
+    end;
 }
