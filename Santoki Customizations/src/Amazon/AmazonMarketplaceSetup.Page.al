@@ -28,6 +28,9 @@ page 50224 "Amazon Marketplace Setup"
                 field("Returns Jnl. Batch Name"; Rec."Returns Jnl. Batch Name") { }
                 field("Return Cost Rule"; Rec."Return Cost Rule") { }
                 field("Post Returns Automatically"; Rec."Post Returns Automatically") { }
+                field("Canada Order Prefixes"; Rec."Canada Order Prefixes") { }
+                field("Canada Location Code"; Rec."Canada Location Code") { }
+                field("Canada Unsell. Location Code"; Rec."Canada Unsell. Location Code") { }
             }
         }
     }

@@ -105,10 +105,46 @@ table 50217 "Amazon Marketplace Setup"
             Caption = 'Post Returns Automatically';
             ToolTip = 'Specifies whether each run posts the returns journal. While this is off, the journal is built and left in the batch for review, which is how the side-by-side run works.';
         }
+        // One returns report covers the US and Canada marketplaces. Canadian orders are told apart by
+        // their order id: they start 701- or 702- (702- is Canada, not Mexico), and every one comes back
+        // to a Canadian fulfilment centre.
+        field(16; "Canada Order Prefixes"; Text[100])
+        {
+            Caption = 'Canada Order Prefixes';
+            ToolTip = 'Specifies the order id prefixes that mark a Canadian order in the returns report, separated by commas, for example 701-,702-. Leave blank if the report carries no Canadian returns.';
+        }
+        field(17; "Canada Location Code"; Code[10])
+        {
+            Caption = 'Canada Location Code';
+            TableRelation = Location;
+            ToolTip = 'Specifies the location Canadian returns go back to, for example AMZ CANADA. Leave blank to ignore Canadian returns, so the monthly manual Canada document keeps covering them.';
+        }
+        field(18; "Canada Unsell. Location Code"; Code[10])
+        {
+            Caption = 'Canada Unsellable Location Code';
+            TableRelation = Location;
+            ToolTip = 'Specifies the location for Canadian returned units Amazon can''t sell. Only used when Canada Location Code is filled in.';
+        }
     }
 
     keys
     {
         key(PK; "Marketplace Id") { Clustered = true; }
     }
+
+    /// <summary>True when the order id starts with one of the Canada Order Prefixes.</summary>
+    procedure IsCanadaOrder(AmazonOrderId: Text): Boolean
+    var
+        Prefix: Text;
+    begin
+        if (Rec."Canada Order Prefixes" = '') or (AmazonOrderId = '') then
+            exit(false);
+        foreach Prefix in Rec."Canada Order Prefixes".Split(',') do begin
+            Prefix := Prefix.Trim();
+            if Prefix <> '' then
+                if AmazonOrderId.StartsWith(Prefix) then
+                    exit(true);
+        end;
+        exit(false);
+    end;
 }

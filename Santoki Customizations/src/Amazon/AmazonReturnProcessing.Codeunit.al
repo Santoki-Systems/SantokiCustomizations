@@ -5,7 +5,11 @@
 // On Hold:  returns aren't switched on for the marketplace yet, or Amazon hasn't finished with the
 //           unit (for example Pending repackaging). A later delivery checks it again.
 // Ignored:  processed by Amazon before returns went live (the monthly manual document covers it),
+//           a Canadian order while Canada Location Code is blank (the manual Canada document covers it),
 //           or the rule says no stock movement (Amazon-damaged or reimbursed units).
+//
+// Canadian orders (order id starting with one of the Canada Order Prefixes) post to the Canada
+// locations instead of the marketplace's own, and a rule's location doesn't apply to them.
 // Error:    something the team can fix: no setup, no rule for the disposition, an unmapped SKU,
 //           no unsellable location. The reason is in the status message; nothing is thrown.
 codeunit 50204 "Amazon Return Processing"
@@ -31,6 +35,8 @@ codeunit 50204 "Amazon Return Processing"
         ItemBlockedMsg: Label 'Item %1 is blocked.', Comment = '%1 = item no.';
         NoUnsellableLocationMsg: Label 'Marketplace %1 has no unsellable location set up, so the unsellable unit has nowhere to go.', Comment = '%1 = marketplace id';
         NoLocationMsg: Label 'No location to post the return to. Set a location on marketplace %1.', Comment = '%1 = marketplace id';
+        CanadaIgnoredMsg: Label 'Canadian order %1: Canada Location Code is blank on marketplace %2, so the monthly manual Canada document covers it.', Comment = '%1 = Amazon order id, %2 = marketplace id';
+        NoCanadaUnsellableLocationMsg: Label 'Canadian order %1: marketplace %2 has no Canada unsellable location set up, so the unsellable unit has nowhere to go.', Comment = '%1 = Amazon order id, %2 = marketplace id';
 
     local procedure CheckEvent(var InventoryEvent: Record "Amazon Inventory Event")
     var
@@ -42,7 +48,9 @@ codeunit 50204 "Amazon Return Processing"
         ItemNo: Code[20];
         VariantCode: Code[10];
         LocationCode: Code[10];
+        DefaultLocationCode: Code[10];
         QuantityPer: Decimal;
+        IsCanada: Boolean;
     begin
         InventoryEvent.ClearResolution();
 
@@ -60,6 +68,11 @@ codeunit 50204 "Amazon Return Processing"
         end;
         if DT2Date(InventoryEvent."Return Date") < Setup."Process Returns From" then begin
             SetIgnored(InventoryEvent, StrSubstNo(BeforeGoLiveMsg, DT2Date(InventoryEvent."Return Date"), Setup."Process Returns From"));
+            exit;
+        end;
+        IsCanada := Setup.IsCanadaOrder(InventoryEvent."Amazon Order Id");
+        if IsCanada and (Setup."Canada Location Code" = '') then begin
+            SetIgnored(InventoryEvent, StrSubstNo(CanadaIgnoredMsg, InventoryEvent."Amazon Order Id", Setup."Marketplace Id"));
             exit;
         end;
         if InventoryEvent.Quantity <= 0 then begin
@@ -91,7 +104,10 @@ codeunit 50204 "Amazon Return Processing"
                 end;
         end;
 
-        if not SkuResolver.Resolve(InventoryEvent."Seller SKU", Setup."Marketplace Id", Setup."Location Code", ItemNo, VariantCode, LocationCode, QuantityPer, Problem) then begin
+        DefaultLocationCode := Setup."Location Code";
+        if IsCanada then
+            DefaultLocationCode := Setup."Canada Location Code";
+        if not SkuResolver.Resolve(InventoryEvent."Seller SKU", Setup."Marketplace Id", DefaultLocationCode, ItemNo, VariantCode, LocationCode, QuantityPer, Problem) then begin
             SetError(InventoryEvent, Problem);
             exit;
         end;
@@ -101,21 +117,35 @@ codeunit 50204 "Amazon Return Processing"
             exit;
         end;
 
-        case Rule.Action of
-            Rule.Action::"Add to Stock", Rule.Action::"Add and Write Off":
-                if Rule."Location Code" <> '' then
-                    LocationCode := Rule."Location Code";
-            Rule.Action::"Move to Unsellable":
-                begin
-                    LocationCode := Rule."Location Code";
-                    if LocationCode = '' then
-                        LocationCode := Setup."Unsellable Location Code";
-                    if LocationCode = '' then begin
-                        SetError(InventoryEvent, StrSubstNo(NoUnsellableLocationMsg, Setup."Marketplace Id"));
-                        exit;
+        if IsCanada then
+            case Rule.Action of
+                Rule.Action::"Add to Stock", Rule.Action::"Add and Write Off":
+                    LocationCode := Setup."Canada Location Code";
+                Rule.Action::"Move to Unsellable":
+                    begin
+                        LocationCode := Setup."Canada Unsell. Location Code";
+                        if LocationCode = '' then begin
+                            SetError(InventoryEvent, StrSubstNo(NoCanadaUnsellableLocationMsg, InventoryEvent."Amazon Order Id", Setup."Marketplace Id"));
+                            exit;
+                        end;
                     end;
-                end;
-        end;
+            end
+        else
+            case Rule.Action of
+                Rule.Action::"Add to Stock", Rule.Action::"Add and Write Off":
+                    if Rule."Location Code" <> '' then
+                        LocationCode := Rule."Location Code";
+                Rule.Action::"Move to Unsellable":
+                    begin
+                        LocationCode := Rule."Location Code";
+                        if LocationCode = '' then
+                            LocationCode := Setup."Unsellable Location Code";
+                        if LocationCode = '' then begin
+                            SetError(InventoryEvent, StrSubstNo(NoUnsellableLocationMsg, Setup."Marketplace Id"));
+                            exit;
+                        end;
+                    end;
+            end;
         if LocationCode = '' then begin
             SetError(InventoryEvent, StrSubstNo(NoLocationMsg, Setup."Marketplace Id"));
             exit;
