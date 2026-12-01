@@ -4,7 +4,7 @@
 // Amazon re-reports a return for weeks (for example when it changes to Reimbursed), so Celigo
 // re-sends a rolling window and each row is matched to what is already held by its Event Key:
 // order id, SKU and licence plate number, or, when Amazon gives no licence plate, the return date
-// and warehouse as well. A row that changes before it is posted is simply checked again; a row
+// and warehouse as well (plus a counter for identical copies in one delivery). A row that changes before it is posted is simply checked again; a row
 // that changes after posting goes to Error for review and is never reversed automatically.
 //
 // The table is named for stock events in general, so reimbursed, found and removed units (R2) add

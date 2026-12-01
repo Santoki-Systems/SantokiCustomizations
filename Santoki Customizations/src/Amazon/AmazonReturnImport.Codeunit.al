@@ -16,6 +16,8 @@
 // - An unchanged row that is in Error or On Hold is checked again, so fixing setup and waiting for
 //   the next delivery is enough.
 // - A row with no order id or SKU is kept as an Error event so it is seen, not dropped.
+// - Identical rows with no licence plate (one return of several units, reported row by row) each
+//   get their own event: the second and later copies in a delivery get a counter in the key.
 codeunit 50203 "Amazon Return Import"
 {
     TableNo = "Amazon Report Inbox";
@@ -28,6 +30,7 @@ codeunit 50203 "Amazon Return Import"
     begin
         if Rec."Report Type" <> Rec."Report Type"::Returns then
             Error(WrongReportTypeErr, Rec."Report Type");
+        Clear(KeysInDelivery);
         ReadRows(Rec.GetPayload(), Rows);
         for Index := 0 to Rows.Count() - 1 do begin
             Rows.Get(Index, RowToken);
@@ -40,6 +43,7 @@ codeunit 50203 "Amazon Return Import"
     end;
 
     var
+        KeysInDelivery: Dictionary of [Text, Integer];
         WrongReportTypeErr: Label 'The delivery is a %1 report, not a returns report.', Comment = '%1 = report type';
         InvalidPayloadErr: Label 'The delivery is not a JSON array of report rows.';
         RowNotObjectErr: Label 'Row %1 of the delivery is not a JSON object.', Comment = '%1 = row number';
@@ -132,14 +136,25 @@ codeunit 50203 "Amazon Return Import"
 
     // The identity of a return across re-sends: order id, SKU and licence plate number. Without a
     // licence plate, the return date and warehouse are added so two returns of the same SKU on one
-    // order stay apart.
+    // order stay apart. Amazon can still send two identical rows without a licence plate (two units
+    // returned together, one row each), so the second and later copies in the delivery get a
+    // counter ("|2", "|3"). The first copy keeps the plain key, so events already held still match,
+    // and a re-send numbers the copies the same way. Copies that Celigo splits across two
+    // deliveries can't be told apart, so keep each report in as few deliveries as possible.
     local procedure BuildEventKey(TempIncoming: Record "Amazon Inventory Event" temporary): Text[250]
     var
         KeyText: Text;
+        Occurrence: Integer;
     begin
         KeyText := TempIncoming."Amazon Order Id" + '|' + TempIncoming."Seller SKU" + '|' + TempIncoming."License Plate No.";
-        if TempIncoming."License Plate No." = '' then
+        if TempIncoming."License Plate No." = '' then begin
             KeyText += '|' + Format(TempIncoming."Return Date", 0, 9) + '|' + TempIncoming."Fulfillment Center Id";
+            if KeysInDelivery.Get(KeyText, Occurrence) then;
+            Occurrence += 1;
+            KeysInDelivery.Set(KeyText, Occurrence);
+            if Occurrence > 1 then
+                KeyText += '|' + Format(Occurrence);
+        end;
         exit(CopyStr(KeyText, 1, 250));
     end;
 
