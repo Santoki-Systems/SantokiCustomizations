@@ -15,7 +15,7 @@ pageextension 50209 "Posted Sales Shpts. BOL Santok" extends "Posted Sales Shipm
                 var
                     SalesShipmentHeader: Record "Sales Shipment Header";
                 begin
-                    CurrPage.SetSelectionFilter(SalesShipmentHeader);
+                    SetSelectedShipmentsFilter(SalesShipmentHeader);
                     Report.RunModal(Report::"Santoki Bill of Lading", true, false, SalesShipmentHeader);
                 end;
             }
@@ -30,7 +30,7 @@ pageextension 50209 "Posted Sales Shpts. BOL Santok" extends "Posted Sales Shipm
                 var
                     SalesShipmentHeader: Record "Sales Shipment Header";
                 begin
-                    CurrPage.SetSelectionFilter(SalesShipmentHeader);
+                    SetSelectedShipmentsFilter(SalesShipmentHeader);
                     Report.RunModal(Report::"Santoki Master Bill of Lading", true, false, SalesShipmentHeader);
                 end;
             }
@@ -45,4 +45,19 @@ pageextension 50209 "Posted Sales Shpts. BOL Santok" extends "Posted Sales Shipm
             }
         }
     }
+
+    // SetSelectionFilter marks the rows when several are selected, and a report only receives filters, not marks,
+    // so without this the report would read every posted shipment. Turn the selection into a No. filter instead.
+    local procedure SetSelectedShipmentsFilter(var SalesShipmentHeader: Record "Sales Shipment Header")
+    var
+        SelectionFilterManagement: Codeunit SelectionFilterManagement;
+        RecRef: RecordRef;
+        SelectedNos: Text;
+    begin
+        CurrPage.SetSelectionFilter(SalesShipmentHeader);
+        RecRef.GetTable(SalesShipmentHeader);
+        SelectedNos := SelectionFilterManagement.GetSelectionFilter(RecRef, SalesShipmentHeader.FieldNo("No."));
+        SalesShipmentHeader.Reset();
+        SalesShipmentHeader.SetFilter("No.", SelectedNos);
+    end;
 }
